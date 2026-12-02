@@ -23,18 +23,30 @@ def dominant_colors(img: np.ndarray, k: int = 16, q: int = 8):
 
 
 def estimate_cell_px(img: np.ndarray, max_cell: int = 80) -> float | None:
-    """Distances between colour changes along the centre row/column; the most
-    common short run length is a guess for the tile size."""
+    """Guess the tile size: colour edges sit on the tile grid, so their positions
+    modulo the tile size pile up on one phase (chance-corrected)."""
     h, w = img.shape[:2]
-    runs = []
-    for line in (img[h // 2, :, :3].astype(int), img[:, w // 2, :3].astype(int)):
-        change = np.nonzero(np.abs(np.diff(line, axis=0)).sum(1) > 30)[0]
-        d = np.diff(change)
-        runs += [int(x) for x in d if 4 <= x <= max_cell]
-    if not runs:
+    a = img[..., :3].astype(int)
+    xs = [np.nonzero(np.abs(np.diff(a[y], axis=0)).sum(1) > 30)[0] + 1
+          for y in range(0, h, 7)]
+    ys = [np.nonzero(np.abs(np.diff(a[:, x], axis=0)).sum(1) > 30)[0] + 1
+          for x in range(0, w, 7)]
+    if not any(len(e) for e in xs + ys):
         return None
-    vals, counts = np.unique(runs, return_counts=True)
-    return float(vals[np.argmax(counts)])
+    ex = np.concatenate(xs)
+    ey = np.concatenate(ys)
+    best, best_score = None, -1.0
+    for v in range(6, max_cell + 1):
+        good = 0
+        for edges in (ex, ey):     # one grid offset per axis (the camera is global)
+            if len(edges):
+                m = np.bincount(edges % v, minlength=v).astype(float)
+                good += (m + np.roll(m, 1) + np.roll(m, -1)).max()
+        # share of edges on one grid phase (+-1 px), minus what chance gives
+        score = good / (len(ex) + len(ey)) - 3.0 / v
+        if score > best_score:
+            best, best_score = v, score
+    return float(best)
 
 
 def calibrate(args) -> dict:
