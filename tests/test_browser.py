@@ -60,3 +60,15 @@ def test_mock_page_matches_simulator():
         assert np.array_equal(patch[ENEMY_HEAD], truth[ENEMY_HEAD])
     finally:
         httpd.shutdown()
+
+
+def test_estimate_motion():
+    from tileman.browser.screen import estimate_motion
+    rng = np.random.default_rng(0)
+    world = rng.choice(np.array(["background", "enemy_land", "own_land"], dtype=object), (40, 40))
+    R, y, x = 6, 20, 20
+    view = lambda y, x: world[y - R:y + R + 1, x - R:x + R + 1]
+    for d, (dy, dx) in enumerate([(-1, 0), (0, 1), (1, 0), (0, -1)]):
+        assert estimate_motion(view(y, x), view(y + dy, x + dx)) == d
+    flat = np.full((13, 13), "background", dtype=object)
+    assert estimate_motion(flat, flat) is None

@@ -14,7 +14,8 @@ import numpy as np
 
 from ..game import turn
 from ..observation import finalize
-from .screen import DIR_KEYS, DX, DY, BrowserConfig, ScreenParser, labels_to_ascii
+from .screen import (DIR_KEYS, DX, DY, BrowserConfig, ScreenParser, estimate_motion,
+                     labels_to_ascii)
 
 CHROMIUM_FALLBACK = "/opt/pw-browsers/chromium"
 
@@ -150,10 +151,10 @@ class BrowserPlayer:
 
     # -- one game ---------------------------------------------------------
     def play_game(self, max_seconds: float) -> dict:
-        heading = self.cfg.initial_heading
-        if heading is None:
-            heading = 0
-            self.page.keyboard.press(self.cfg.keys["up"])
+        # The heading is tracked from what we press *and* corrected from the
+        # observed motion of the view (a key can be ignored, e.g. a reversal).
+        heading = self.cfg.initial_heading if self.cfg.initial_heading is not None else 0
+        corrections = 0
         t0 = time.time()
         steps = 0
         missing = 0
@@ -172,6 +173,11 @@ class BrowserPlayer:
                     time.sleep(self.cfg.poll_ms / 1000.0)
                     labels, colors, inside, img = self.capture()
                 tick = time.time()
+            if prev_labels is not None:
+                moved = estimate_motion(prev_labels, labels)
+                if moved is not None and moved != heading:
+                    heading = moved
+                    corrections += 1
             prev_labels = labels
             if self.cfg.auto_own_colors and self._auto_learn(labels, colors, heading, was_home):
                 labels = self.parser.classify(colors, inside)
@@ -206,7 +212,8 @@ class BrowserPlayer:
                 "died": time.time() - t0 < max_seconds,
                 "max_visible_land_frac": round(max_land, 4),
                 "score_text": last_score or self.read_score(),
-                "mean_decision_ms": round(1000 * float(np.mean(latencies or [0])), 1)}
+                "mean_decision_ms": round(1000 * float(np.mean(latencies or [0])), 1),
+                "heading_corrections": corrections}
 
 
 def run_browser_agent(args) -> list[dict]:

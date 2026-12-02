@@ -169,3 +169,35 @@ def labels_to_ascii(labels: np.ndarray) -> str:
     sym = {"background": ".", "wall": "X", "own_land": "#", "own_trail": "+",
            "own_head": "@", "enemy_land": "e", "enemy_trail": "t", "enemy_head": "E"}
     return "\n".join("".join(sym.get(c, "?") for c in row) for row in labels)
+
+
+def estimate_motion(prev: np.ndarray, cur: np.ndarray, min_margin: float = 0.03,
+                    min_informative: int = 6) -> int | None:
+    """Direction the player moved between two label grids of a camera that
+    follows the head (0=up,1=right,2=down,3=left), or None if unclear.
+
+    If the player moved by (dy, dx), then ``cur[i, j] == prev[i+dy, j+dx]``.
+    The head's 3x3 neighbourhood (trail growth) and enemy heads are ignored.
+    """
+    S = prev.shape[0]
+    R = S // 2
+    ignore = np.zeros((S, S), bool)
+    ignore[R - 1:R + 2, R - 1:R + 2] = True
+    ignore |= (cur == "enemy_head") | (cur == "own_head")
+    scores = []
+    for d in range(4):
+        dy, dx = DY[d], DX[d]
+        ys = slice(max(0, -dy), S - max(0, dy))
+        xs = slice(max(0, -dx), S - max(0, dx))
+        ps = slice(max(0, dy), S - max(0, -dy))
+        px = slice(max(0, dx), S - max(0, -dx))
+        c, p, ig = cur[ys, xs], prev[ps, px], ignore[ys, xs] | (prev[ps, px] == "enemy_head")
+        scores.append(float(np.mean((c == p)[~ig])))
+    # informative only if the shifted views differ from the unshifted one
+    differs = int(np.sum((cur != prev) & ~ignore))
+    if differs < min_informative:
+        return None
+    order = np.argsort(scores)[::-1]
+    if scores[order[0]] - scores[order[1]] < min_margin:
+        return None
+    return int(order[0])

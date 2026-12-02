@@ -45,6 +45,30 @@ to match to the real game are in `GameConfig` (`tileman/config.py`).
   environments and learning-rate annealing. Logs to `runs/<name>/progress.csv` and
   saves `best.pt` and `last.pt`.
 
+## Results (included model)
+
+`models/tileman_ppo_v1.pt` was trained for 2.5M steps (about 45 minutes on 4 CPU cores)
+on a 48×48 map against 4 bots. Simulator benchmark (`evaluate`, 50 episodes, same
+seeds):
+
+| policy | best territory (avg) | % of map | kills / episode | episode length |
+|---|---|---|---|---|
+| random | 28 | 1.2 % | 0.04 | 22 |
+| scripted LoopBot | 211 | 9.2 % | 0.78 | 227 |
+| **PPO model** | **661** | **28.7 %** | **7.4** | **991** |
+
+The model won 3 of 50 episodes (≥ 50 % of the map) and survived until the time
+limit in 10 more. The training curve is in `docs/training_progress_v1.csv`.
+
+Browser test: the model played 8 games in headless Chromium against the mock page,
+using only screenshot parsing and arrow keys. Average best territory was 25 % of
+the map (17–39 %), close to the simulator result. 6 of 8 games ran until the
+90-second limit, and each decision took about 10 ms.
+
+![agent](docs/agent.gif)
+
+*Blue is the agent. Lighter tiles are trails.*
+
 ## Install
 
 ```bash
@@ -70,7 +94,7 @@ To make the agent stronger, train longer and then fine-tune with more bots:
 ## Evaluate in the simulator
 
 ```bash
-python -m tileman evaluate --model runs/ppo/best.pt --episodes 100 --policies model bot random
+python -m tileman evaluate --model models/tileman_ppo_v1.pt --episodes 100 --policies model bot random
 ```
 
 This compares the model to a scripted bot and to random play using the same
@@ -147,6 +171,9 @@ When it looks right, run several games and compare the logged scores.
 * **Tile size and camera.** The parser assumes a camera that follows the head and
   a fixed tile size. If the real game scrolls smoothly, sample at tile centres
   (`sample_px` small) and use `sync: change`.
+* **Heading.** The bridge doesn't trust its own key presses. It measures the
+  actual direction from how the view shifts between frames (`estimate_motion`), so
+  ignored keys such as a reversal at spawn don't confuse the agent.
 * **Timing.** The policy must decide before every move. Check `mean_decision_ms`
   in the log; `canvas_js` capture is about 3× faster than screenshots.
 * **Rules.** Match `GameConfig` to the real game (map size, head-on rule, number
