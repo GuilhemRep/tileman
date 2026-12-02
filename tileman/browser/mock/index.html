@@ -1,0 +1,79 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Tileman mock</title>
+<style>
+  body { margin: 0; background: #222; color: #eee; font-family: sans-serif; }
+  #wrap { position: relative; width: 640px; margin: 20px auto; }
+  canvas { display: block; width: 640px; height: 640px; }
+  #hud { padding: 6px 0; }
+  .overlay { position: absolute; inset: 0; display: flex; flex-direction: column;
+             align-items: center; justify-content: center; background: rgba(0,0,0,.6); }
+  .overlay button { font-size: 20px; padding: 10px 30px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="hud">Territory: <span id="score">0</span>% &nbsp; Best: <span id="best">0</span>% &nbsp; Kills: <span id="kills">0</span></div>
+  <canvas id="game" width="640" height="640"></canvas>
+  <div id="menu" class="overlay"><button id="play">Play</button></div>
+  <div id="gameover" class="overlay hidden"><h2>Game over</h2><button id="again">Play again</button></div>
+</div>
+<script>
+// Colours must match tileman/render.py so the browser config can list them.
+const PALETTE = [[66,135,245],[235,64,52],[52,199,89],[245,166,35],[175,82,222],[0,199,190],[255,214,10],[255,55,95]];
+const BG = [240,240,240], WALL = [60,60,60], CELL = 20;
+const mix = (c, a) => c.map((v, i) => Math.round(v * a + BG[i] * (1 - a)));
+const css = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+const land = p => css(mix(PALETTE[p % 8], 0.75));
+const trail = p => css(mix(PALETTE[p % 8], 0.4));
+const head = p => css(PALETTE[p % 8].map(v => Math.round(v * 0.6)));
+
+const cv = document.getElementById('game'), ctx = cv.getContext('2d');
+let state = null;
+const post = (path, body) => fetch(path, {method: 'POST', body: JSON.stringify(body || {})});
+document.getElementById('play').onclick = () => post('/start');
+document.getElementById('again').onclick = () => post('/start');
+const KEYS = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+              w: 'up', s: 'down', a: 'left', d: 'right'};
+window.addEventListener('keydown', e => { if (KEYS[e.key]) { post('/input', {dir: KEYS[e.key]}); e.preventDefault(); } });
+
+function draw() {
+  if (!state) return;
+  const {W, H, owner, trail: tr, players} = state;
+  const me = players[0];
+  // the head's cell centre is drawn at the canvas centre
+  const ox = cv.width / 2 - (me.x + 0.5) * CELL, oy = cv.height / 2 - (me.y + 0.5) * CELL;
+  ctx.fillStyle = css(WALL); ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.fillStyle = css(BG); ctx.fillRect(ox, oy, W * CELL, H * CELL);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x, px = ox + x * CELL, py = oy + y * CELL;
+    if (px < -CELL || py < -CELL || px > cv.width || py > cv.height) continue;
+    if (tr[i]) { ctx.fillStyle = trail(tr[i] - 1); ctx.fillRect(px, py, CELL, CELL); }
+    else if (owner[i]) { ctx.fillStyle = land(owner[i] - 1); ctx.fillRect(px, py, CELL, CELL); }
+  }
+  ctx.strokeStyle = 'rgba(0,0,0,0.06)';
+  ctx.beginPath();
+  for (let x = 0; x <= W; x++) { ctx.moveTo(ox + x * CELL, oy); ctx.lineTo(ox + x * CELL, oy + H * CELL); }
+  for (let y = 0; y <= H; y++) { ctx.moveTo(ox, oy + y * CELL); ctx.lineTo(ox + W * CELL, oy + y * CELL); }
+  ctx.stroke();
+  for (const p of players) if (p.alive) {
+    ctx.fillStyle = head(p.pid);
+    ctx.fillRect(ox + p.x * CELL + 2, oy + p.y * CELL + 2, CELL - 4, CELL - 4);
+  }
+  document.getElementById('score').textContent = state.score;
+  document.getElementById('best').textContent = state.best;
+  document.getElementById('kills').textContent = state.kills;
+  document.getElementById('menu').classList.toggle('hidden', state.status !== 'menu');
+  document.getElementById('gameover').classList.toggle('hidden', state.status !== 'dead');
+}
+async function poll() {
+  try { state = await (await fetch('/state')).json(); draw(); } catch (e) {}
+  setTimeout(poll, 40);
+}
+poll();
+</script>
+</body>
+</html>

@@ -1,0 +1,202 @@
+{
+ "_comment": "Config for the local mock game (python -m tileman mock-server). Colours match index.html.",
+ "url": "http://127.0.0.1:8765/",
+ "canvas_selector": "#game",
+ "viewport": [
+  900,
+  800
+ ],
+ "capture": "canvas_js",
+ "cell_px": 20,
+ "center_offset": [
+  0,
+  0
+ ],
+ "sample_px": 2,
+ "colors": {
+  "background": [
+   [
+    240,
+    240,
+    240
+   ]
+  ],
+  "wall": [
+   [
+    60,
+    60,
+    60
+   ]
+  ],
+  "own_land": [
+   [
+    110,
+    161,
+    244
+   ]
+  ],
+  "own_trail": [
+   [
+    170,
+    198,
+    242
+   ]
+  ],
+  "own_head": [
+   [
+    40,
+    81,
+    147
+   ]
+  ],
+  "enemy_land": [
+   [
+    236,
+    108,
+    99
+   ],
+   [
+    99,
+    209,
+    127
+   ],
+   [
+    244,
+    185,
+    86
+   ],
+   [
+    191,
+    122,
+    227
+   ],
+   [
+    60,
+    209,
+    203
+   ],
+   [
+    251,
+    221,
+    68
+   ],
+   [
+    251,
+    101,
+    131
+   ]
+  ],
+  "enemy_trail": [
+   [
+    238,
+    170,
+    165
+   ],
+   [
+    165,
+    224,
+    180
+   ],
+   [
+    242,
+    210,
+    158
+   ],
+   [
+    214,
+    177,
+    233
+   ],
+   [
+    144,
+    224,
+    220
+   ],
+   [
+    246,
+    230,
+    148
+   ],
+   [
+    246,
+    166,
+    182
+   ]
+  ],
+  "enemy_head": [
+   [
+    141,
+    38,
+    31
+   ],
+   [
+    31,
+    119,
+    53
+   ],
+   [
+    147,
+    100,
+    21
+   ],
+   [
+    105,
+    49,
+    133
+   ],
+   [
+    0,
+    119,
+    114
+   ],
+   [
+    153,
+    128,
+    6
+   ],
+   [
+    153,
+    33,
+    57
+   ]
+  ]
+ },
+ "color_tolerance": 18,
+ "unknown_as": "enemy_land",
+ "auto_own_colors": false,
+ "keys": {
+  "up": "ArrowUp",
+  "right": "ArrowRight",
+  "down": "ArrowDown",
+  "left": "ArrowLeft"
+ },
+ "tick_ms": 150,
+ "initial_heading": null,
+ "start_actions": [
+  {
+   "wait_for": ".overlay:not(.hidden) button"
+  },
+  {
+   "click": ".overlay:not(.hidden) button"
+  },
+  {
+   "wait": 300
+  }
+ ],
+ "restart_actions": [
+  {
+   "wait_for": ".overlay:not(.hidden) button"
+  },
+  {
+   "click": ".overlay:not(.hidden) button"
+  },
+  {
+   "wait": 300
+  }
+ ],
+ "death_selector": "#gameover:not(.hidden)",
+ "death_by_missing_head": 0,
+ "score_selector": "#best",
+ "sync": "change",
+ "poll_ms": 10
+}

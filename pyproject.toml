@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tileman-ai"
+version = "0.1.0"
+description = "Tileman (territory capture) simulator, PPO agent, and browser bridge"
+requires-python = ">=3.10"
+dependencies = ["numpy", "scipy", "gymnasium", "torch", "pillow"]
+
+[project.optional-dependencies]
+browser = ["playwright"]
+dev = ["pytest"]
+
+[project.scripts]
+tileman = "tileman.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["tileman*"]
+
+[tool.setuptools.package-data]
+"tileman.browser.mock" = ["index.html"]

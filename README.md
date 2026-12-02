@@ -1,0 +1,185 @@
+# tileman-ai
+
+A Python simulator of the **Tileman** territory-capture game (tileman.io / paper.io
+style), a **PPO** agent trained with a convolutional neural network, and a
+**Playwright browser bridge** that plays the real web game with the trained model.
+
+```
+simulator (numpy)  ──►  PPO training (PyTorch)  ──►  checkpoint .pt
+                                                         │
+web page ◄── arrow keys ◄── policy ◄── egocentric grid ◄─┘◄── screenshot parser
+```
+
+## Game rules simulated
+
+* Square grid with walls. Every player starts on a 5×5 territory and moves one tile
+  per tick; it can turn left/right but not reverse.
+* Outside its territory a player leaves a **trail**. Coming back home turns the
+  trail **and every tile it encloses** (enemy land included) into its territory.
+  Walls never close a loop.
+* You die if you hit a wall, touch your own trail, someone crosses your trail
+  (they get the kill), you collide head-on, or your whole base gets eaten.
+  A dead player's land disappears.
+* Opponents are scripted `LoopBot`s: they draw rectangular loops, rush home when an
+  enemy gets close, and sometimes hunt nearby trails. They respawn after death.
+
+All of this lives in `tileman/game.py` and `tileman/bots.py`; the rules you may want
+to match to the real game are in `GameConfig` (`tileman/config.py`).
+
+## The agent
+
+* **Observation** (`tileman/observation.py`): a 25×25 window centred on the head and
+  **rotated so the agent always faces up**, with 6 channels: wall, own land, own
+  trail, enemy land, enemy trail, enemy heads. Plus 7 scalars computed *only from
+  that window*: on own land, visible trail length, direction to the nearest own
+  tile, nearest enemy head distance. Using only what is on screen is what makes the
+  same network usable on screenshots.
+* **Actions**: turn left, straight, turn right (relative). The browser bridge turns
+  them into arrow keys.
+* **Reward**: +0.02 per tile gained, +1 per kill, −2 and minus the value of your
+  land on death, a small penalty for idling at home, +5 for owning half the map.
+  See `RewardConfig`.
+* **Network** (`tileman/rl/model.py`): 3 conv layers → 2×256 MLP → policy and value
+  heads, about 0.5M parameters, so it runs fast on CPU.
+* **Algorithm** (`tileman/rl/ppo.py`): PPO with clipping, GAE, multi-process
+  environments and learning-rate annealing. Logs to `runs/<name>/progress.csv` and
+  saves `best.pt` and `last.pt`.
+
+## Install
+
+```bash
+pip install -e .[browser,dev]
+```
+
+```bash
+python -m playwright install chromium
+```
+
+## Train
+
+```bash
+python -m tileman train --steps 3000000 --n-envs 32 --workers 4 --out runs/ppo
+```
+
+On 4 CPU cores this runs at about 900 steps/s, so 3M steps take about an hour.
+Useful flags: `--n-bots`, `--width/--height`, `--resume runs/ppo/last.pt`,
+`--config configs/train_default.json` (env + PPO hyper-parameters).
+To make the agent stronger, train longer and then fine-tune with more bots:
+`--resume runs/ppo/best.pt --n-bots 6 --out runs/ppo_hard`.
+
+## Evaluate in the simulator
+
+```bash
+python -m tileman evaluate --model runs/ppo/best.pt --episodes 100 --policies model bot random
+```
+
+This compares the model to a scripted bot and to random play using the same
+opponents and seeds. It reports return, max and final territory, kills, episode
+length, win rate and how episodes ended.
+
+Watch a game:
+
+```bash
+python -m tileman play --model runs/ppo/best.pt --gif agent.gif
+```
+
+Use `--ascii` instead of `--gif` to watch in the terminal.
+
+## Play in a web browser
+
+### 1. Check the whole pipeline on the local mock game
+
+`mock-server` serves a browser version of the simulator: a player-centred
+`<canvas>`, arrow-key controls and Play / Game-over buttons. It is the reference
+for checking that screenshot parsing, timing and key presses work.
+
+```bash
+python -m tileman mock-server --port 8765
+```
+
+```bash
+python -m tileman browser --model runs/ppo/best.pt --browser-config configs/browser_mock.json --games 5
+```
+
+Each game appends a line to `browser_eval.jsonl`. `curl 127.0.0.1:8765/history`
+gives the server-side results: best territory, ticks, kills and cause of death.
+
+### 2. Configure the real game
+
+The real site's pixels, tile size, colours and menus are not known in advance, so
+the bridge is driven by a JSON file. Start from
+`configs/browser_tileman_io.template.json`:
+
+```bash
+python -m tileman calibrate --url https://tileman.io/ --out calibration
+```
+
+This saves `calibration/canvas.png` and `report.json`, which contain the dominant
+colours, the colour under the screen centre (your head) and an estimated tile size.
+Then set:
+
+| key | meaning |
+|---|---|
+| `canvas_selector` | CSS selector of the game canvas |
+| `cell_px` | tile size in screenshot pixels (zoom affects it) |
+| `center_offset` | head position relative to the canvas centre, `[x, y]` px |
+| `colors` | RGB lists per class: `background`, `wall`, `own_land`, `own_trail`, `own_head`, `enemy_land`, `enemy_trail`, `enemy_head` |
+| `unknown_as` | class for colours that match nothing (default `enemy_land`) |
+| `auto_own_colors` | learn your head and land colour at spawn and your trail colour when you first leave home |
+| `start_actions` / `restart_actions` | small DSL: `{"click": sel}`, `{"fill": [sel, text]}`, `{"press": key}`, `{"wait": ms}`, `{"wait_for": sel}`, `{"click_xy": [x, y]}` |
+| `death_selector` / `death_by_missing_head` | how to detect a game over |
+| `capture` | `screenshot` (works everywhere) or `canvas_js` (faster, 2D canvas only) |
+| `sync`, `tick_ms` | `change` decides once per game tick by waiting for the view to shift; `timer` decides every `tick_ms` |
+| `score_selector` | element whose text is logged as the score |
+
+Then check what the agent sees:
+
+```bash
+python -m tileman browser --model runs/ppo/best.pt --browser-config configs/my_tileman.json --games 1 --debug-dir debug
+```
+
+`debug/step_*.txt` contains the parsed grid as ASCII: `#` own land, `+` own trail,
+`@` head, `e` enemy land, `t` enemy trail, `E` enemy head, `X` wall, `.` empty.
+When it looks right, run several games and compare the logged scores.
+
+### Sim-to-real gaps to watch
+
+* **Tile size and camera.** The parser assumes a camera that follows the head and
+  a fixed tile size. If the real game scrolls smoothly, sample at tile centres
+  (`sample_px` small) and use `sync: change`.
+* **Timing.** The policy must decide before every move. Check `mean_decision_ms`
+  in the log; `canvas_js` capture is about 3× faster than screenshots.
+* **Rules.** Match `GameConfig` to the real game (map size, head-on rule, number
+  of opponents) and retrain. Real players are better than the bots, so expect
+  lower scores than in the simulator.
+* **Colours.** Real games often use skins and gradients. Add every variant to
+  `colors` or raise `color_tolerance`. Enemy trails that can't be told apart from
+  enemy land make the agent miss kills, but don't make it unsafe.
+
+## Tests
+
+```bash
+python -m pytest -q
+```
+
+The tests cover capture/fill, deaths, kills, observation rotation, the env loop,
+and a browser test that renders the mock page in Chromium and checks that the
+parsed tiles match the simulator state.
+
+## Layout
+
+```
+tileman/
+  config.py        GameConfig, RewardConfig, EnvConfig
+  game.py          multi-player engine
+  bots.py          scripted opponents
+  observation.py   egocentric observation (shared by sim and browser)
+  env.py           Gymnasium env: agent vs bots
+  render.py        ASCII / RGB / GIF
+  evaluate.py      model vs bot vs random benchmark
+  rl/              model.py, ppo.py, vec_env.py
+  browser/         screen.py (parser + config), agent.py (Playwright loop),
+                   calibrate.py, mock/ (local web version of the game)
+configs/           training and browser configs
+tests/
+```

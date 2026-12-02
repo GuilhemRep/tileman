@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+*.egg-info/
+runs/*
+!runs/.gitkeep
+*.log
+browser_eval.jsonl
+calibration/
+debug/

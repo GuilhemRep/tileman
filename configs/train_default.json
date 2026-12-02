@@ -1,0 +1,47 @@
+{
+ "env": {
+  "game": {
+   "width": 48,
+   "height": 48,
+   "n_bots": 4,
+   "spawn_radius": 2,
+   "respawn_delay": 20,
+   "bot_aggression": 0.3,
+   "bot_max_excursion": 10,
+   "head_on_both_die": true,
+   "zero_territory_kills": true
+  },
+  "reward": {
+   "territory": 0.02,
+   "kill": 1.0,
+   "death": 2.0,
+   "death_territory_factor": 1.0,
+   "idle_in_base": 0.002,
+   "win_bonus": 5.0,
+   "trail_step": 0.0
+  },
+  "view_radius": 12,
+  "max_steps": 2000,
+  "win_fraction": 0.5
+ },
+ "ppo": {
+  "total_steps": 2000000,
+  "n_envs": 32,
+  "n_workers": 4,
+  "n_steps": 128,
+  "epochs": 3,
+  "minibatch_size": 1024,
+  "lr": 0.00025,
+  "anneal_lr": true,
+  "gamma": 0.995,
+  "gae_lambda": 0.95,
+  "clip": 0.2,
+  "ent_coef": 0.01,
+  "vf_coef": 0.5,
+  "max_grad_norm": 0.5,
+  "mirror_augment": false,
+  "seed": 0,
+  "save_every": 50,
+  "torch_threads": 4
+ }
+}

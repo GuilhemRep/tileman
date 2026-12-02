@@ -1,0 +1,79 @@
+{
+ "_comment": "Template for a real tileman.io / paper.io-like game. Run `python -m tileman calibrate --url <URL>` first, then fill cell_px, colours and selectors. Unknown colours are treated as enemy land; own colours can be learned automatically at spawn (auto_own_colors).",
+ "url": "https://tileman.io/",
+ "canvas_selector": "canvas",
+ "viewport": [
+  1280,
+  800
+ ],
+ "capture": "screenshot",
+ "cell_px": 30,
+ "center_offset": [
+  0,
+  0
+ ],
+ "sample_px": 3,
+ "colors": {
+  "background": [
+   [
+    255,
+    255,
+    255
+   ]
+  ],
+  "wall": [
+   [
+    0,
+    0,
+    0
+   ]
+  ]
+ },
+ "color_tolerance": 30,
+ "unknown_as": "enemy_land",
+ "auto_own_colors": true,
+ "keys": {
+  "up": "ArrowUp",
+  "right": "ArrowRight",
+  "down": "ArrowDown",
+  "left": "ArrowLeft"
+ },
+ "tick_ms": 120,
+ "initial_heading": null,
+ "start_actions": [
+  {
+   "wait": 2000
+  }
+ ],
+ "restart_actions": [
+  {
+   "wait": 2000
+  }
+ ],
+ "death_selector": null,
+ "death_by_missing_head": 15,
+ "score_selector": null,
+ "_start_actions_examples": [
+  {
+   "fill": [
+    "input#name",
+    "bot"
+   ]
+  },
+  {
+   "click": "button#play"
+  },
+  {
+   "press": "Enter"
+  },
+  {
+   "wait_for": "canvas"
+  },
+  {
+   "click_xy": [
+    640,
+    400
+   ]
+  }
+ ]
+}

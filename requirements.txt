@@ -1,0 +1,7 @@
+numpy
+scipy
+gymnasium
+torch
+pillow
+playwright
+pytest
