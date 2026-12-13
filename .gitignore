@@ -7,3 +7,4 @@ runs/*
 browser_eval.jsonl
 calibration/
 debug/
+*.bundle
