@@ -27,7 +27,7 @@ class PPOConfig:
     n_steps: int = 128
     epochs: int = 3
     minibatch_size: int = 1024
-    lr: float = 3e-4
+    lr: float = 2.5e-4
     anneal_lr: bool = True
     gamma: float = 0.995
     gae_lambda: float = 0.95

@@ -72,27 +72,35 @@ Three parts, shared by the simulator and the browser (`tileman/agent_state.py`):
 
 ## Results (included model)
 
-`models/tileman_ppo_v1.pt` ([model card](docs/MODEL.md)) was trained for 2.5M steps (about 45 minutes on 4 CPU cores)
-on a 48×48 map against 4 bots. Simulator benchmark (`evaluate`, 50 episodes, same
-seeds):
+`models/tileman_ppo_v2.pt` ([model card](docs/MODEL.md)) was trained for 3M steps
+(about 40 minutes on 4 CPU cores) on a 48×48 map against 4 bots. Simulator
+benchmark (`evaluate`, 50 episodes, same seeds; the bot and random play also run
+behind the shield):
 
-| policy | best territory (avg) | % of map | kills / episode | episode length |
-|---|---|---|---|---|
-| random | 28 | 1.2 % | 0.04 | 22 |
-| scripted LoopBot | 211 | 9.2 % | 0.78 | 227 |
-| **PPO model** | **661** | **28.7 %** | **7.4** | **991** |
+| policy | best territory (avg) | kills / episode | episode length | survived 2,000 steps | own-trail / wall / head-on deaths |
+|---|---|---|---|---|---|
+| random + shield | 4.2 % | 0.4 | 224 | 0 / 50 | 0 |
+| scripted LoopBot + shield | 13.6 % | 2.1 | 468 | 1 / 50 | 1 |
+| v1 model (25×25 view, no memory, no shield) | 28.7 % | 7.4 | 991 | 13 / 50 | 18 |
+| **v2 model** | **27.0 %** | **9.8** | **1,339** | **22 / 50** | **0** |
 
-The model won 3 of 50 episodes (≥ 50 % of the map) and survived until the time
-limit in 10 more. The training curve is in `docs/training_progress_v1.csv`.
+v2 survives longer and kills more for the same territory. It never dies by its own
+mistakes: every death was an enemy crossing its trail. It makes short, safe loops:
+8 tiles per trip outside on average, 33 at most. It idles 1.6 % of the time.
+The training curve is in `docs/training_progress_v2.csv`.
 
-Browser test: the model played 8 games in headless Chromium against the mock page,
-using only screenshot parsing and arrow keys. Average best territory was 25 % of
-the map (17–39 %), close to the simulator result. 6 of 8 games ran until the
-90-second limit, and each decision took about 10 ms.
+Browser test: the model played 12 minutes in headless Chromium against the mock
+page, using only screenshot parsing and keys. The first game lasted 1,843 ticks
+and reached 35 % of the map with 14 kills; the second lasted 989 ticks, reached
+25 % and made 10 kills; the third was still alive at the end. Each decision took
+about 10 ms, and the shield's close, attack and flee modes all triggered in the browser.
 
 ![agent](docs/agent.gif)
 
 *Blue is the agent. Lighter tiles are trails.*
+
+The previous model (v1) is kept at git tag `v1`; its checkpoint does not load in
+this version.
 
 ## Install
 
@@ -120,7 +128,7 @@ To make the agent stronger, train longer and then fine-tune with more bots:
 ## Evaluate in the simulator
 
 ```bash
-python -m tileman evaluate --model models/tileman_ppo_v1.pt --episodes 100 --policies model bot random
+python -m tileman evaluate --model models/tileman_ppo_v2.pt --episodes 100 --policies model bot random
 ```
 
 This compares the model to a scripted bot and to random play using the same
@@ -130,7 +138,7 @@ length, win rate and how episodes ended.
 Watch a game:
 
 ```bash
-python -m tileman play --model runs/ppo/best.pt --gif agent.gif
+python -m tileman play --model models/tileman_ppo_v2.pt --gif agent.gif
 ```
 
 Use `--ascii` instead of `--gif` to watch in the terminal.
@@ -148,7 +156,7 @@ python -m tileman mock-server --port 8765
 ```
 
 ```bash
-python -m tileman browser --model runs/ppo/best.pt --browser-config configs/browser_mock.json --games 5
+python -m tileman browser --model models/tileman_ppo_v2.pt --browser-config configs/browser_mock.json --games 5
 ```
 
 Each game appends a line to `browser_eval.jsonl`. `curl 127.0.0.1:8765/history`
@@ -186,10 +194,11 @@ Then set:
 Then check what the agent sees:
 
 ```bash
-python -m tileman browser --model runs/ppo/best.pt --browser-config configs/my_tileman.json --games 1 --debug-dir debug
+python -m tileman browser --model models/tileman_ppo_v2.pt --browser-config configs/my_tileman.json --games 1 --debug-dir debug
 ```
 
-`debug/step_*.txt` contains the parsed grid as ASCII: `#` own land, `+` own trail,
+`debug/step_*.txt` contains the dead-reckoned position, the action, the shield
+state and the parsed grid as ASCII: `#` own land, `+` own trail,
 `@` head, `e` enemy land, `t` enemy trail, `E` enemy head, `X` wall, `.` empty.
 When it looks right, run several games and compare the logged scores.
 
