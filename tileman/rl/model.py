@@ -86,7 +86,7 @@ def load_checkpoint(path: str, device: str = "cpu") -> tuple[ActorCritic, dict]:
     ckpt = torch.load(path, map_location=device, weights_only=False)
     if "grid_shape" not in ckpt:
         raise ValueError(f"{path} is a checkpoint of the old (v1) model, which is not "
-                         "compatible with this version; retrain or use git tag v1")
+                         "compatible with this version; retrain or use the git branch v1")
     model = ActorCritic(grid_shape=ckpt["grid_shape"], vec_dim=ckpt["vec_dim"])
     model.load_state_dict(ckpt["state_dict"])
     model.eval()

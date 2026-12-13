@@ -99,7 +99,7 @@ about 10 ms, and the shield's close, attack and flee modes all triggered in the 
 
 *Blue is the agent. Lighter tiles are trails.*
 
-The previous model (v1) is kept at git tag `v1`; its checkpoint does not load in
+The previous model (v1) is kept on the git branch `v1`; its checkpoint does not load in
 this version.
 
 ## Install
