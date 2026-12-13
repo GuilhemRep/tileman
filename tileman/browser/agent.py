@@ -1,7 +1,8 @@
 """Play the real (browser) game with a trained policy using Playwright.
 
-Loop: capture the canvas -> sample the tiles around the head -> build the same
-egocentric observation as in training -> policy -> arrow key.
+Loop: capture the canvas -> sample the tiles around the head -> update the
+agent state (dead-reckoned memory map + safety shield, exactly as in training)
+-> policy -> arrow key, or the idle key (``e`` by default).
 """
 from __future__ import annotations
 
@@ -12,8 +13,8 @@ import time
 
 import numpy as np
 
-from ..game import turn
-from ..observation import finalize
+from ..agent_state import A_IDLE, ACTION_NAMES, AgentState, turn
+from ..config import AgentStateConfig
 from .screen import (DIR_KEYS, DX, DY, BrowserConfig, ScreenParser, estimate_motion,
                      labels_to_ascii)
 
@@ -73,12 +74,17 @@ def run_actions(page, actions: list[dict]) -> None:
 
 
 class BrowserPlayer:
-    def __init__(self, page, cfg: BrowserConfig, model, deterministic=True, debug_dir=None):
+    def __init__(self, page, cfg: BrowserConfig, model, agent_cfg: AgentStateConfig,
+                 deterministic=True, debug_dir=None):
         self.page = page
         self.cfg = cfg
         self.model = model
         self.deterministic = deterministic
-        self.R = cfg.view_radius or model.view_radius
+        self.agent_cfg = agent_cfg
+        self.r_agent = agent_cfg.view_radius
+        # sample a wider area than the agent sees: it makes motion estimation
+        # (and the debug dumps) more reliable; the agent gets the centre crop
+        self.R = max(cfg.view_radius or 0, self.r_agent, 10)
         self.parser = ScreenParser(cfg, self.R)
         self.canvas = page.locator(cfg.canvas_selector).first
         self.debug_dir = debug_dir
@@ -151,9 +157,19 @@ class BrowserPlayer:
 
     # -- one game ---------------------------------------------------------
     def play_game(self, max_seconds: float) -> dict:
-        # The heading is tracked from what we press *and* corrected from the
-        # observed motion of the view (a key can be ignored, e.g. a reversal).
+        """Play until death or ``max_seconds``.
+
+        Position is dead-reckoned: every time the view shifts by one tile we
+        moved one tile, in the direction measured from the shift (falling back
+        to the heading we pressed). The heading is corrected the same way, so
+        an ignored key (e.g. a reversal) does not confuse the agent.
+        """
         heading = self.cfg.initial_heading if self.cfg.initial_heading is not None else 0
+        state = AgentState(self.agent_cfg)
+        pos = (0, 0)
+        state.reset(pos, heading)
+        R, r = self.R, self.r_agent
+        crop = slice(R - r, R + r + 1)
         corrections = 0
         t0 = time.time()
         steps = 0
@@ -163,43 +179,75 @@ class BrowserPlayer:
         was_home = True
         latencies = []
         prev_labels = None
+        last_action = None
+        stopped = False
+        last_move = time.time()
+        modes: dict[str, int] = {}
+        actions = [0] * 4
         while time.time() - t0 < max_seconds:
             tick = time.time()
             labels, colors, inside, img = self.capture()
-            if self.cfg.sync == "change" and prev_labels is not None:
-                # wait for the game to advance one tile (the view shifts)
-                deadline = tick + 2.0 * self.cfg.tick_ms / 1000.0
+            tick_s = self.cfg.tick_ms / 1000.0
+            if self.cfg.sync == "change" and prev_labels is not None and not stopped:
+                # wait for the game to advance one tile (the view shifts); in an
+                # empty area nothing changes, so give up after about one tick
+                deadline = last_move + 1.1 * tick_s
                 while np.array_equal(labels, prev_labels) and time.time() < deadline:
                     time.sleep(self.cfg.poll_ms / 1000.0)
                     labels, colors, inside, img = self.capture()
                 tick = time.time()
+            elif stopped:
+                time.sleep(self.cfg.tick_ms / 1000.0)
+                labels, colors, inside, img = self.capture()
             if prev_labels is not None:
+                now = time.time()
                 moved = estimate_motion(prev_labels, labels)
-                if moved is not None and moved != heading:
+                if moved is not None:
+                    if moved != heading:
+                        corrections += 1
                     heading = moved
-                    corrections += 1
+                    stopped = False
+                    pos = (pos[0] + DY[heading], pos[1] + DX[heading])
+                    last_move = now
+                elif not stopped and now - last_move >= 0.9 * tick_s:
+                    # no measurable shift (uniform area): the game still moved us
+                    pos = (pos[0] + DY[heading], pos[1] + DX[heading])
+                    last_move += tick_s
             prev_labels = labels
             if self.cfg.auto_own_colors and self._auto_learn(labels, colors, heading, was_home):
                 labels = self.parser.classify(colors, inside)
             patch = self.parser.to_patch(labels, heading)
-            missing = 0 if labels[self.R, self.R] == "own_head" or patch[1, self.R, self.R] else missing + 1
+            missing = 0 if labels[R, R] == "own_head" or patch[1, R, R] else missing + 1
             if self.is_dead(labels, missing):
                 break
-            was_home = bool(patch[1, self.R, self.R])
+            was_home = bool(patch[1, R, R])
             max_land = max(max_land, float(patch[1].mean()))
-            grid, scalars = finalize(patch, heading)
-            action = self.model.act(grid, scalars, self.deterministic)
-            new_heading = turn(heading, action)
-            if new_heading != heading:
-                self.page.keyboard.press(self.cfg.keys[DIR_KEYS[new_heading]])
+            obs = state.update(patch[:, crop, crop], pos, heading, last_action, stopped)
+            mode = state.info["mode"]
+            modes[mode] = modes.get(mode, 0) + 1
+            action = self.model.act(obs, self.deterministic)
+            if not obs["mask"][action]:
+                action = int(np.flatnonzero(obs["mask"])[0])
+            actions[action] += 1
+            if action == A_IDLE:
+                if not stopped:
+                    self.page.keyboard.press(self.cfg.keys.get("idle", "e"))
+                    stopped = True
+            else:
+                new_heading = turn(heading, action)
+                if new_heading != heading or stopped:
+                    self.page.keyboard.press(self.cfg.keys[DIR_KEYS[new_heading]])
                 heading = new_heading
+                stopped = False
+            last_action = action
             steps += 1
             s = self.read_score() if steps % 10 == 0 else None
             if s is not None:
                 last_score = s
             if self.debug_dir and steps % 5 == 0:
                 with open(os.path.join(self.debug_dir, f"step_{steps:05d}.txt"), "w") as f:
-                    f.write(f"heading={DIR_KEYS[heading]} action={action}\n")
+                    f.write(f"pos={pos} heading={DIR_KEYS[heading]} "
+                            f"action={ACTION_NAMES[action]} shield={state.info}\n")
                     f.write(labels_to_ascii(labels))
                 if img is not None and steps % 25 == 0:
                     from PIL import Image
@@ -213,7 +261,9 @@ class BrowserPlayer:
                 "max_visible_land_frac": round(max_land, 4),
                 "score_text": last_score or self.read_score(),
                 "mean_decision_ms": round(1000 * float(np.mean(latencies or [0])), 1),
-                "heading_corrections": corrections}
+                "heading_corrections": corrections,
+                "actions": dict(zip(ACTION_NAMES, actions)),
+                "shield_modes": modes}
 
 
 def run_browser_agent(args) -> list[dict]:
@@ -224,7 +274,9 @@ def run_browser_agent(args) -> list[dict]:
     cfg = BrowserConfig.load(args.browser_config)
     if args.url:
         cfg.url = args.url
-    model, _ = load_checkpoint(args.model)
+    model, ckpt = load_checkpoint(args.model)
+    agent_cfg = AgentStateConfig(**ckpt["env_config"].get("agent", {}))
+    agent_cfg.map_size = 1024     # the real map can be much larger than the simulator's
     results = []
     with sync_playwright() as pw:
         browser = launch_browser(pw, args.headless)
@@ -233,7 +285,7 @@ def run_browser_agent(args) -> list[dict]:
         page = ctx.new_page()
         page.goto(cfg.url, wait_until="domcontentloaded")
         run_actions(page, cfg.start_actions)
-        player = BrowserPlayer(page, cfg, model, not args.stochastic, args.debug_dir)
+        player = BrowserPlayer(page, cfg, model, agent_cfg, not args.stochastic, args.debug_dir)
         for g in range(args.games):
             res = player.play_game(args.max_seconds)
             res["game"] = g
@@ -242,6 +294,11 @@ def run_browser_agent(args) -> list[dict]:
             with open(args.log, "a") as f:
                 f.write(json.dumps(res) + "\n")
             if g + 1 < args.games:
-                run_actions(page, cfg.restart_actions or cfg.start_actions)
+                if res["died"]:
+                    run_actions(page, cfg.restart_actions or cfg.start_actions)
+                else:
+                    # time limit reached while alive: keep playing the same game
+                    print("time limit reached while alive; continuing the same game",
+                          flush=True)
         browser.close()
     return results

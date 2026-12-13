@@ -2,8 +2,8 @@ import numpy as np
 
 from tileman.config import EnvConfig, GameConfig
 from tileman.env import TilemanEnv
-from tileman.game import DOWN, LEFT, RIGHT, UP, TilemanGame, turn
-from tileman.observation import OWN_LAND, OWN_TRAIL, ENEMY_HEAD, WALL, finalize, patch_from_game
+from tileman.game import DOWN, LEFT, RIGHT, STOP, UP, TilemanGame, turn
+from tileman.observation import OWN_LAND, ENEMY_HEAD, WALL, patch_from_game
 
 
 def make_game(n=1, size=20):
@@ -84,9 +84,14 @@ def test_observation_rotation():
     place(g, 1, 10, 14, UP)
     patch = patch_from_game(g, 0, 5)
     assert patch[ENEMY_HEAD, 5, 9] == 1          # screen frame: enemy to the right
-    grid, sc = finalize(patch, RIGHT)
+    from tileman.agent_state import AgentState
+    st = AgentState()
+    st.reset((10, 10), RIGHT)
+    obs = st.update(patch, (10, 10), RIGHT, None)
+    grid = obs["grid"]
+    assert grid.shape == (9, 11, 11)
     assert grid[ENEMY_HEAD, 1, 5] == 1           # egocentric: enemy straight ahead
-    assert grid[OWN_LAND, 5, 5] == 1 and sc[0] == 1
+    assert grid[OWN_LAND, 5, 5] == 1
     # walls appear outside the map
     place(g, 0, 1, 1, UP)
     assert patch_from_game(g, 0, 5)[WALL, 0, 0] == 1
@@ -103,4 +108,13 @@ def test_env_runs_and_rewards():
         done = term or trunc
         n += 1
     assert done
-    assert env.observation_space.contains(obs) or True
+    assert info["death_cause"] not in ("self", "wall")   # the shield prevents these
+
+
+def test_idle_stays_in_place():
+    g = make_game()
+    place(g, 0, 10, 10, UP)
+    g.step({0: STOP})
+    assert g.players[0].pos == (10, 10) and g.players[0].alive
+    g.step({0: UP})
+    assert g.players[0].pos == (9, 10)

@@ -24,6 +24,7 @@ from .config import GameConfig
 
 DIRS = np.array([(-1, 0), (0, 1), (1, 0), (0, -1)], dtype=np.int64)
 UP, RIGHT, DOWN, LEFT = range(4)
+STOP = -1  # direction value meaning "stay on the current tile this tick"
 _FOUR = ndimage.generate_binary_structure(2, 1)
 
 
@@ -115,7 +116,8 @@ class TilemanGame:
 
     # ---------------------------------------------------------------- core
     def step(self, directions: dict[int, int]) -> StepEvents:
-        """Advance one tick. ``directions`` maps pid -> absolute direction."""
+        """Advance one tick. ``directions`` maps pid -> absolute direction, or
+        ``STOP`` to stay in place."""
         ev = StepEvents()
         self.tick += 1
         alive = [p for p in self.players if p.alive]
@@ -124,11 +126,13 @@ class TilemanGame:
         targets: dict[int, tuple[int, int]] = {}
         for p in alive:
             d = directions.get(p.pid, p.direction)
+            p.age += 1
+            if d == STOP:          # idle: the player does not move this tick
+                continue
             if d != (p.direction + 2) % 4:
                 p.direction = d
             dy, dx = DIRS[p.direction]
             targets[p.pid] = (p.pos[0] + int(dy), p.pos[1] + int(dx))
-            p.age += 1
 
         dead: dict[int, str] = {}
         # 2. walls

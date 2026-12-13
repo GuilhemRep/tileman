@@ -36,7 +36,8 @@
   "up": "ArrowUp",
   "right": "ArrowRight",
   "down": "ArrowDown",
-  "left": "ArrowLeft"
+  "left": "ArrowLeft",
+  "idle": "e"
  },
  "tick_ms": 120,
  "initial_heading": null,

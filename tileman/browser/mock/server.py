@@ -18,10 +18,10 @@ import numpy as np
 
 from ...bots import LoopBot
 from ...config import GameConfig
-from ...game import TilemanGame
+from ...game import STOP, TilemanGame
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KEY_DIRS = {"up": 0, "right": 1, "down": 2, "left": 3}
+KEY_DIRS = {"up": 0, "right": 1, "down": 2, "left": 3, "stop": STOP}
 
 
 class MockGame:

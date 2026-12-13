@@ -12,7 +12,11 @@ def make_policy(kind: str, env: TilemanEnv, model_path: str | None = None,
                 deterministic: bool = True):
     """Returns ``policy(obs) -> relative action``."""
     if kind == "random":
-        return lambda obs: int(env.np_random.integers(3))
+        # uniformly among the moves the shield allows (never idle unless forced)
+        def random_policy(obs):
+            allowed = np.flatnonzero(obs["mask"][:3])
+            return int(env.np_random.choice(allowed)) if len(allowed) else 3
+        return random_policy
     if kind == "bot":
         holder = {}
 
@@ -29,7 +33,7 @@ def make_policy(kind: str, env: TilemanEnv, model_path: str | None = None,
     if kind == "model":
         from .rl.model import load_checkpoint
         model, _ = load_checkpoint(model_path)
-        return lambda obs: model.act(obs["grid"], obs["scalars"], deterministic)
+        return lambda obs: model.act(obs, deterministic)
     raise ValueError(kind)
 
 
@@ -49,10 +53,18 @@ def evaluate(env_cfg: EnvConfig, kind: str, episodes: int = 50, model_path: str 
         stats.append({"return": ret, "max_territory": info["max_territory"],
                       "final_territory": info["territory"], "kills": info["kills"],
                       "length": info["steps"], "won": info["won"],
-                      "death": info["death_cause"] or ("win" if info["won"] else "timeout")})
+                      "death": info["death_cause"] or ("win" if info["won"] else "timeout"),
+                      "overrides": info["overrides"], "modes": info["modes"]})
     area = env_cfg.game.width * env_cfg.game.height
     out = {k: float(np.mean([s[k] for s in stats]))
            for k in ("return", "max_territory", "final_territory", "kills", "length", "won")}
+    modes: dict[str, int] = {}
+    for s_ in stats:
+        for k, v in s_["modes"].items():
+            modes[k] = modes.get(k, 0) + v
+    total = max(sum(modes.values()), 1)
+    out["shield_modes_pct"] = {k: round(100.0 * v / total, 2) for k, v in sorted(modes.items())}
+    out["overrides_per_episode"] = float(np.mean([s_["overrides"] for s_ in stats]))
     out["max_territory_pct"] = 100.0 * out["max_territory"] / area
     deaths = [s["death"] for s in stats]
     out["outcomes"] = {d: deaths.count(d) for d in sorted(set(deaths))}

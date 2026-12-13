@@ -37,7 +37,7 @@ const post = (path, body) => fetch(path, {method: 'POST', body: JSON.stringify(b
 document.getElementById('play').onclick = () => post('/start');
 document.getElementById('again').onclick = () => post('/start');
 const KEYS = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
-              w: 'up', s: 'down', a: 'left', d: 'right'};
+              w: 'up', s: 'down', a: 'left', d: 'right', e: 'stop'};  // e = idle (stand still)
 window.addEventListener('keydown', e => { if (KEYS[e.key]) { post('/input', {dir: KEYS[e.key]}); e.preventDefault(); } });
 
 function draw() {

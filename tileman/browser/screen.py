@@ -41,7 +41,8 @@ class BrowserConfig:
     unknown_as: str = "enemy_land"
     auto_own_colors: bool = False         # learn own land / trail colours in-game
     keys: dict[str, str] = field(default_factory=lambda: {
-        "up": "ArrowUp", "right": "ArrowRight", "down": "ArrowDown", "left": "ArrowLeft"})
+        "up": "ArrowUp", "right": "ArrowRight", "down": "ArrowDown", "left": "ArrowLeft",
+        "idle": "e"})
     tick_ms: float = 150.0                # decision period, ~ game move period
     sync: str = "change"                  # "change": decide when the view changes
                                           # (i.e. on each game tick); "timer": every tick_ms
@@ -52,7 +53,7 @@ class BrowserConfig:
     death_selector: str | None = None     # element visible when we are dead
     death_by_missing_head: int = 0        # >0: N frames without own head = dead
     score_selector: str | None = None     # element whose text is the score
-    view_radius: int | None = None        # defaults to the model's
+    view_radius: int | None = None        # tiles sampled around the head (>= the model's)
 
     @classmethod
     def load(cls, path: str) -> "BrowserConfig":

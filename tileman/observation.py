@@ -1,10 +1,9 @@
-"""Egocentric observation shared by the simulator and the browser bridge.
+"""The local view shared by the simulator and the browser bridge.
 
-Both sides first build a *screen-aligned* multi-hot patch of shape
-``(N_CHANNELS, 2R+1, 2R+1)`` centred on the agent's head (north = up), then call
-:func:`finalize` which rotates it so the agent always faces up and derives a few
-scalar features from the patch only. Because the scalars only use what is
-visible in the patch, the same policy runs unchanged on screenshots.
+Both sides build a *screen-aligned* multi-hot patch of shape
+``(N_CHANNELS, 2R+1, 2R+1)`` centred on the agent's head (north = up). The
+simulator builds it from the game state, the browser from a screenshot.
+:mod:`tileman.agent_state` then adds memory, the safety shield and rotation.
 """
 from __future__ import annotations
 
@@ -13,7 +12,6 @@ import numpy as np
 WALL, OWN_LAND, OWN_TRAIL, ENEMY_LAND, ENEMY_TRAIL, ENEMY_HEAD = range(6)
 CHANNEL_NAMES = ["wall", "own_land", "own_trail", "enemy_land", "enemy_trail", "enemy_head"]
 N_CHANNELS = len(CHANNEL_NAMES)
-N_SCALARS = 7
 
 
 def patch_from_game(game, pid: int, radius: int) -> np.ndarray:
@@ -44,34 +42,3 @@ def patch_from_game(game, pid: int, radius: int) -> np.ndarray:
             if 0 <= hy < S and 0 <= hx < S:
                 patch[ENEMY_HEAD, hy, hx] = 1.0
     return patch
-
-
-def finalize(patch: np.ndarray, heading: int) -> tuple[np.ndarray, np.ndarray]:
-    """Rotate a screen-aligned patch so ``heading`` points up; compute scalars.
-
-    heading: 0=up, 1=right, 2=down, 3=left (screen / world frame).
-    """
-    grid = np.ascontiguousarray(np.rot90(patch, k=heading, axes=(1, 2)), dtype=np.float32)
-    S = grid.shape[1]
-    R = S // 2
-    scalars = np.zeros(N_SCALARS, dtype=np.float32)
-    scalars[0] = grid[OWN_LAND, R, R]
-    scalars[1] = min(grid[OWN_TRAIL].sum() / (2.0 * S), 1.0)
-    ys, xs = np.nonzero(grid[OWN_LAND] > 0.5)
-    if len(ys):
-        d = np.abs(ys - R) + np.abs(xs - R)
-        i = int(np.argmin(d))
-        scalars[2] = (ys[i] - R) / R
-        scalars[3] = (xs[i] - R) / R
-        scalars[4] = 1.0
-    ys, xs = np.nonzero(grid[ENEMY_HEAD] > 0.5)
-    if len(ys):
-        d = np.abs(ys - R) + np.abs(xs - R)
-        scalars[5] = 1.0 - min(d.min() / (2.0 * R), 1.0)
-        scalars[6] = 1.0
-    return grid, scalars
-
-
-def observe(game, pid: int, radius: int) -> tuple[np.ndarray, np.ndarray]:
-    p = game.players[pid]
-    return finalize(patch_from_game(game, pid, radius), p.direction)

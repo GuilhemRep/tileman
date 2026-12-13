@@ -7,7 +7,7 @@ style), a **PPO** agent trained with a convolutional neural network, and a
 ```
 simulator (numpy)  ──►  PPO training (PyTorch)  ──►  checkpoint .pt
                                                          │
-web page ◄── arrow keys ◄── policy ◄── egocentric grid ◄─┘◄── screenshot parser
+web page ◄── keys ◄── policy ◄── shield + memory + view ◄─┘◄── screenshot parser
 ```
 
 ## Game rules simulated
@@ -28,22 +28,47 @@ to match to the real game are in `GameConfig` (`tileman/config.py`).
 
 ## The agent
 
-* **Observation** (`tileman/observation.py`): a 25×25 window centred on the head and
-  **rotated so the agent always faces up**, with 6 channels: wall, own land, own
-  trail, enemy land, enemy trail, enemy heads. Plus 7 scalars computed *only from
-  that window*: on own land, visible trail length, direction to the nearest own
-  tile, nearest enemy head distance. Using only what is on screen is what makes the
-  same network usable on screenshots.
-* **Actions**: turn left, straight, turn right (relative). The browser bridge turns
-  them into arrow keys.
-* **Reward**: +0.02 per tile gained, +1 per kill, −2 and minus the value of your
-  land on death, a small penalty for idling at home, +5 for owning half the map.
+Three parts, shared by the simulator and the browser (`tileman/agent_state.py`):
+
+* **View.** 11×11 tiles: 5 on each side of the head (a window has to be odd to be
+  centred). It is **rotated so the agent always faces up**, with 6 channels: wall,
+  own land, own trail, enemy land, enemy trail, enemy heads.
+* **Memory.** The agent dead-reckons its position from its own moves and keeps a
+  map of everything it has seen, updated on each capture. From it the network gets:
+  * a coarse 33×33 view of remembered own land, own trail and walls, pooled to 11×11;
+  * its last 8 actions;
+  * trail length and time spent outside;
+  * the path distance home and the vector to the point where it left its base;
+  * threat and shield state.
+
+  This is how it knows where home is and how to close a loop with a 5-tile view.
+* **Shield.** A rule layer that masks the actions the network may choose. Life
+  comes first:
+  1. Never step onto a wall or its own trail. Never step into a pocket from which
+     home (or open space) can't be reached. Avoid tiles a visible enemy head can
+     also enter this tick (head-on).
+  2. **Under threat** (an enemy head, seen now or in the last 12 ticks, can reach
+     the trail about as fast as the agent can get home):
+     * if the agent gets home strictly first, it must take a shortest path home
+       and close the loop;
+     * otherwise it must **attack**: head for the nearest visible enemy trail to
+       kill that player;
+     * if no enemy trail is visible, it flees home.
+  3. **Idle** (stand still; the `e` key in the game) is only allowed at home.
+
+  The mask is applied during training too, so the network learns within these rules.
+
+* **Actions**: turn left, straight, turn right, idle.
+* **Reward**: +0.02 per tile gained, +1 per kill, −3 and minus the value of the
+  land on death, −0.001 per tick at home with no trail, +5 for owning half the map.
   See `RewardConfig`.
-* **Network** (`tileman/rl/model.py`): 3 conv layers → 2×256 MLP → policy and value
-  heads, about 0.5M parameters, so it runs fast on CPU.
-* **Algorithm** (`tileman/rl/ppo.py`): PPO with clipping, GAE, multi-process
-  environments and learning-rate annealing. Logs to `runs/<name>/progress.csv` and
-  saves `best.pt` and `last.pt`.
+* **Network** (`tileman/rl/model.py`): 2 conv layers on the 9×11×11 grid, a
+  48-input dense layer for the memory vector, then 2×128 dense layers, a policy
+  head over the allowed actions and a value head. 187,941 parameters. See the
+  [model card](docs/MODEL.md).
+* **Algorithm** (`tileman/rl/ppo.py`): PPO with action masking, clipping, GAE,
+  multi-process environments and learning-rate annealing. Logs to
+  `runs/<name>/progress.csv` and saves `best.pt` and `last.pt`.
 
 ## Results (included model)
 
@@ -85,9 +110,10 @@ python -m playwright install chromium
 python -m tileman train --steps 3000000 --n-envs 32 --workers 4 --out runs/ppo
 ```
 
-On 4 CPU cores this runs at about 900 steps/s, so 3M steps take about an hour.
-Useful flags: `--n-bots`, `--width/--height`, `--resume runs/ppo/last.pt`,
-`--config configs/train_default.json` (env + PPO hyper-parameters).
+On 4 CPU cores this runs at about 1,300 steps/s, so 3M steps take about 40 minutes.
+Useful flags: `--n-bots`, `--width/--height`, `--view-radius`, `--no-shield`,
+`--resume runs/ppo/last.pt`, `--config configs/train_default.json` (env + PPO
+hyper-parameters).
 To make the agent stronger, train longer and then fine-tune with more bots:
 `--resume runs/ppo/best.pt --n-bots 6 --out runs/ppo_hard`.
 
@@ -114,7 +140,7 @@ Use `--ascii` instead of `--gif` to watch in the terminal.
 ### 1. Check the whole pipeline on the local mock game
 
 `mock-server` serves a browser version of the simulator: a player-centred
-`<canvas>`, arrow-key controls and Play / Game-over buttons. It is the reference
+`<canvas>`, arrow-key controls, `e` to stand still, and Play / Game-over buttons. It is the reference
 for checking that screenshot parsing, timing and key presses work.
 
 ```bash
@@ -155,6 +181,7 @@ Then set:
 | `capture` | `screenshot` (works everywhere) or `canvas_js` (faster, 2D canvas only) |
 | `sync`, `tick_ms` | `change` decides once per game tick by waiting for the view to shift; `timer` decides every `tick_ms` |
 | `score_selector` | element whose text is logged as the score |
+| `keys` | arrow keys per direction, and `idle` (default `e`) |
 
 Then check what the agent sees:
 
@@ -174,6 +201,9 @@ When it looks right, run several games and compare the logged scores.
 * **Heading.** The bridge doesn't trust its own key presses. It measures the
   actual direction from how the view shifts between frames (`estimate_motion`), so
   ignored keys such as a reversal at spawn don't confuse the agent.
+* **Dead reckoning.** The memory map is built from the agent's own moves: one
+  tile each time the view shifts, or each `tick_ms` in an empty area where nothing
+  shifts. Check `tick_ms` against the real game's speed, or the memory drifts.
 * **Timing.** The policy must decide before every move. Check `mean_decision_ms`
   in the log; `canvas_js` capture is about 3× faster than screenshots.
 * **Rules.** Match `GameConfig` to the real game (map size, head-on rule, number
@@ -189,18 +219,20 @@ When it looks right, run several games and compare the logged scores.
 python -m pytest -q
 ```
 
-The tests cover capture/fill, deaths, kills, observation rotation, the env loop,
-and a browser test that renders the mock page in Chromium and checks that the
+The tests cover capture/fill, deaths, kills, idling, observation rotation, the
+shield (no tail biting, memory of home out of view, closing the loop under threat,
+attacking when home is too far), the env loop, and a browser test that renders the mock page in Chromium and checks that the
 parsed tiles match the simulator state.
 
 ## Layout
 
 ```
 tileman/
-  config.py        GameConfig, RewardConfig, EnvConfig
+  config.py        GameConfig, RewardConfig, AgentStateConfig, EnvConfig
   game.py          multi-player engine
   bots.py          scripted opponents
-  observation.py   egocentric observation (shared by sim and browser)
+  observation.py   local view patch (shared by sim and browser)
+  agent_state.py   memory map, safety shield, network inputs (shared)
   env.py           Gymnasium env: agent vs bots
   render.py        ASCII / RGB / GIF
   evaluate.py      model vs bot vs random benchmark

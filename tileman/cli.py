@@ -16,7 +16,11 @@ def _env_cfg(args) -> EnvConfig:
         cfg = EnvConfig.from_dict(data.get("env", data))
     cfg = _env_cfg_override(cfg, args)
     if getattr(args, "view_radius", None) is not None:
-        cfg.view_radius = args.view_radius
+        R = args.view_radius
+        cfg.agent.view_radius = R
+        cfg.agent.memory_radius = (3 * (2 * R + 1) - 1) // 2   # 3x coarser memory view
+    if getattr(args, "no_shield", False):
+        cfg.agent.shield = False
     return cfg
 
 
@@ -25,7 +29,10 @@ def _add_env_args(p):
     p.add_argument("--width", type=int)
     p.add_argument("--height", type=int)
     p.add_argument("--n-bots", dest="n_bots", type=int)
-    p.add_argument("--view-radius", dest="view_radius", type=int)
+    p.add_argument("--view-radius", dest="view_radius", type=int,
+                   help="tiles visible on each side of the head (default 5 -> 11x11)")
+    p.add_argument("--no-shield", dest="no_shield", action="store_true",
+                   help="disable the rule-based safety shield (action masking)")
     p.add_argument("--max-steps", dest="max_steps", type=int)
 
 
@@ -49,6 +56,8 @@ def cmd_evaluate(args):
         _, ckpt = load_checkpoint(args.model)
         env_cfg = EnvConfig.from_dict(ckpt["env_config"])
         env_cfg = _env_cfg_override(env_cfg, args)
+        if args.no_shield:
+            env_cfg.agent.shield = False
     for kind in args.policies:
         res = evaluate(env_cfg, kind, args.episodes, args.model, args.seed,
                        deterministic=not args.stochastic)
