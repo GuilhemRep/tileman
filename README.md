@@ -47,7 +47,7 @@ to match to the real game are in `GameConfig` (`tileman/config.py`).
 
 ## Results (included model)
 
-`models/tileman_ppo_v1.pt` was trained for 2.5M steps (about 45 minutes on 4 CPU cores)
+`models/tileman_ppo_v1.pt` ([model card](docs/MODEL.md)) was trained for 2.5M steps (about 45 minutes on 4 CPU cores)
 on a 48×48 map against 4 bots. Simulator benchmark (`evaluate`, 50 episodes, same
 seeds):
 
